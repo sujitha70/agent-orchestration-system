@@ -28,6 +28,19 @@ a decision about what to do next, is what the word "agent" means.
   card. Get one at https://aistudio.google.com/apikey
 - That is all. The web search runs on DuckDuckGo and needs no key, no account.
 
+## Which model
+
+The default is `gemini-4-hydrogen`, which is on the free tier. If that name ever
+stops working, or you hit the free-tier cap, change one line in `.env`:
+
+```
+GEMINI_MODEL=gemini-3.8-flash
+```
+
+Free-tier models at the time of writing: `gemini-4-hydrogen` (default),
+`gemini-3.8-flash`, `gemini-3.5-flash-lite`. `gemini-4-carbon` and
+`gemini-4-neon` are paid only, so they fail on a free key.
+
 ## Setup, once
 
 Windows (PowerShell):
@@ -104,13 +117,23 @@ list matches.
 
 ## If something goes wrong
 
-- **"GEMINI_API_KEY is missing"**: the `.env` file is missing, in the wrong
-  folder, or the key is empty. It must sit next to `agent.py`.
-- **429 or quota errors**: the free tier has a per-minute limit. Wait a minute
-  and try again.
-- **"model not found"**: model names change. Open
-  https://aistudio.google.com/apikey, look at the current free models, and set
-  `GEMINI_MODEL` in `.env` to one of them.
+The program prints one sentence and stops. It never dumps a traceback on you.
+Here is what each sentence means and what to do.
+
+- **"GEMINI_API_KEY is empty"**: the `.env` file is missing, in the wrong
+  folder, or the key was not saved. It must sit next to `agent.py`.
+- **"The Gemini API key in .env is not valid"**: copy the key again from
+  https://aistudio.google.com/apikey. Keys are long and easy to cut short.
+- **"The Gemini API is not enabled for the project this key belongs to"**:
+  create a fresh key on that same page and use that one.
+- **"The model name in .env does not exist any more"**: Google retires model
+  names every few months. Set `GEMINI_MODEL` to `gemini-4-hydrogen` in `.env`.
+- **"You hit the free-tier limit"**: the free tier has a per-minute cap. Wait a
+  minute, or set `GEMINI_MODEL` to `gemini-3.5-flash-lite`.
+- **"Google refused this key for this model"**: free keys cannot use
+  `gemini-4-carbon` or `gemini-4-neon`. Use `gemini-4-hydrogen`.
+- **"The program could not reach Google"**: check the internet, and turn off any
+  VPN or college network that blocks HTTPS.
 - **"The search tool returned nothing"**: DuckDuckGo rate-limits quick repeat
   searches. Wait a minute and ask again.
 - **`pip install` complains about Python 3.9**: use Python 3.10 or newer.
