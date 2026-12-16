@@ -23,7 +23,7 @@ from langchain_core.messages import (
 from langgraph.graph import END, START, StateGraph
 from langgraph.graph.message import add_messages
 
-from llm import get_llm, get_llm_with_tools
+from llm import AgentError, explain, get_llm, get_llm_with_tools
 from tools import web_search
 
 # Safety brake: never let the agent search more than this many times in one
@@ -168,9 +168,16 @@ def build_trace(messages: list[AnyMessage]) -> list[dict]:
 
 def ask(question: str) -> dict:
     """Run one question through the agent and return answer, sources and trace."""
-    final_state = GRAPH.invoke(
-        {"messages": [HumanMessage(content=question)], "sources": [], "steps": 0}
-    )
+    try:
+        final_state = GRAPH.invoke(
+            {"messages": [HumanMessage(content=question)], "sources": [], "steps": 0}
+        )
+    except AgentError:
+        raise
+    except Exception as error:
+        # Anything from Google or the network becomes one readable sentence.
+        # The message still carries the original first line, so nothing is lost.
+        raise AgentError(explain(error)) from None
     answer = ""
     for message in reversed(final_state["messages"]):
         if isinstance(message, AIMessage) and message_text(message).strip():

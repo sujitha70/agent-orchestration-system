@@ -10,6 +10,7 @@ answered, which is the thing to point at in a demo.
 import streamlit as st
 
 from agent import ask
+from llm import AgentError, explain
 
 st.set_page_config(page_title="Agent Orchestration System", page_icon="🔎")
 
@@ -25,8 +26,16 @@ question = st.text_input(
 )
 
 if st.button("Ask", type="primary") and question.strip():
-    with st.spinner("The agent is working..."):
-        result = ask(question)
+    # One sentence instead of a traceback, same as the terminal version.
+    try:
+        with st.spinner("The agent is working..."):
+            result = ask(question)
+    except AgentError as error:
+        st.error("Setup problem: " + str(error))
+        st.stop()
+    except Exception as error:
+        st.error("Something went wrong: " + explain(error))
+        st.stop()
 
     st.subheader("Answer")
     st.markdown(result["answer"] or "_The agent did not return an answer._")

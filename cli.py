@@ -9,6 +9,7 @@ the steps: they are the agent deciding when to search.
 import sys
 
 from agent import ask
+from llm import AgentError, explain
 
 
 def main() -> None:
@@ -17,7 +18,20 @@ def main() -> None:
         raise SystemExit(1)
 
     question = " ".join(sys.argv[1:])
-    result = ask(question)
+
+    # One sentence instead of a traceback. A beginner should never have to read
+    # a stack trace to find out that a key or a model name is wrong.
+    try:
+        result = ask(question)
+    except AgentError as error:
+        print("\nSetup problem: " + str(error))
+        raise SystemExit(1)
+    except KeyboardInterrupt:
+        print("\nStopped.")
+        raise SystemExit(1)
+    except Exception as error:
+        print("\nSomething went wrong: " + explain(error))
+        raise SystemExit(1)
 
     print("\nSteps the agent took")
     for number, step in enumerate(result["trace"], start=1):
