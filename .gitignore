@@ -1,0 +1,9 @@
+# Your real key. Never commit this file.
+.env
+
+# Python noise
+__pycache__/
+*.pyc
+.venv/
+venv/
+.pytest_cache/

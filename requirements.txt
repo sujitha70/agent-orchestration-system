@@ -1,0 +1,16 @@
+# The agent framework. LangGraph builds the graph, LangChain gives us the
+# message types and the tool wrapper.
+langgraph>=0.2
+langchain-core>=0.3
+
+# Gemini through Google AI Studio (free tier, no card).
+langchain-google-genai>=2.0
+
+# Free web search, no API key.
+ddgs>=9.0
+
+# Reads the .env file.
+python-dotenv>=1.0
+
+# The web page (app.py). The CLI does not need it.
+streamlit>=1.40
