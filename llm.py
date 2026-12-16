@@ -3,9 +3,12 @@
 We use Gemini through Google AI Studio because its free tier needs no card.
 
 The model name lives in .env and not in the code, because Google retires model
-names every few months. At the time of writing the free-tier text models are
-gemini-4-hydrogen, gemini-3.8-flash and gemini-3.5-flash-lite. gemini-4-carbon
-and gemini-4-neon are paid only, so they fail on a free key.
+names every few months. gemini-2.5-flash was retired on 1 December 2026.
+
+The default is gemini-3.5-flash-lite, which is what Google tells people to move
+to, and it is on the free tier. gemini-4-hydrogen and gemini-3.8-flash are also
+free. gemini-4-carbon and gemini-4-neon are paid only, so they fail on a free
+key.
 """
 
 import os
@@ -19,7 +22,7 @@ from tools import web_search
 load_dotenv()
 
 # Change this one line in .env if the default stops working.
-DEFAULT_MODEL = "gemini-4-hydrogen"
+DEFAULT_MODEL = "gemini-3.5-flash-lite"
 
 
 class AgentError(Exception):
@@ -70,17 +73,17 @@ def explain(error: Exception) -> str:
     if "not_found" in low or "is not found for api version" in low or "no longer available" in low or "unsupported model" in low:
         return (
             "The model name in .env does not exist any more. Set GEMINI_MODEL to "
-            "gemini-4-hydrogen (or gemini-3.8-flash) in .env and run again."
+            "gemini-3.5-flash-lite (or gemini-4-hydrogen) in .env and run again."
         )
     if "resource_exhausted" in low or "quota" in low or "rate limit" in low or "429" in text:
         return (
             "You hit the free-tier limit for this model. Wait a minute and run again, or "
-            "set GEMINI_MODEL to gemini-3.5-flash-lite in .env."
+            "set GEMINI_MODEL to gemini-4-hydrogen in .env."
         )
     if "permission_denied" in low or "403" in text:
         return (
             "Google refused this key for this model. Free keys cannot use gemini-4-carbon "
-            "or gemini-4-neon. Set GEMINI_MODEL to gemini-4-hydrogen in .env."
+            "or gemini-4-neon. Set GEMINI_MODEL to gemini-3.5-flash-lite in .env."
         )
     if "invalid_argument" in low or "400" in text:
         return "Gemini rejected the request as malformed: " + first_line(text)

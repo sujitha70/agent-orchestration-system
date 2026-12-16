@@ -30,16 +30,18 @@ a decision about what to do next, is what the word "agent" means.
 
 ## Which model
 
-The default is `gemini-4-hydrogen`, which is on the free tier. If that name ever
-stops working, or you hit the free-tier cap, change one line in `.env`:
+The default is `gemini-3.5-flash-lite`, which is on the free tier and is what
+Google points people to now that `gemini-2.5-flash` is shut down. To use a
+different one, change one line in `.env`:
 
 ```
-GEMINI_MODEL=gemini-3.8-flash
+GEMINI_MODEL=gemini-4-hydrogen
 ```
 
-Free-tier models at the time of writing: `gemini-4-hydrogen` (default),
-`gemini-3.8-flash`, `gemini-3.5-flash-lite`. `gemini-4-carbon` and
-`gemini-4-neon` are paid only, so they fail on a free key.
+Free-tier models at the time of writing: `gemini-3.5-flash-lite` (default),
+`gemini-4-hydrogen`, `gemini-3.8-flash`. `gemini-4-carbon` and `gemini-4-neon`
+are paid only, so they fail on a free key. The model is read from `.env` on
+every start; nothing else needs editing.
 
 ## Setup, once
 
@@ -127,11 +129,12 @@ Here is what each sentence means and what to do.
 - **"The Gemini API is not enabled for the project this key belongs to"**:
   create a fresh key on that same page and use that one.
 - **"The model name in .env does not exist any more"**: Google retires model
-  names every few months. Set `GEMINI_MODEL` to `gemini-4-hydrogen` in `.env`.
+  names every few months. Set `GEMINI_MODEL` to `gemini-3.5-flash-lite` in
+  `.env`.
 - **"You hit the free-tier limit"**: the free tier has a per-minute cap. Wait a
-  minute, or set `GEMINI_MODEL` to `gemini-3.5-flash-lite`.
+  minute, or set `GEMINI_MODEL` to `gemini-4-hydrogen`.
 - **"Google refused this key for this model"**: free keys cannot use
-  `gemini-4-carbon` or `gemini-4-neon`. Use `gemini-4-hydrogen`.
+  `gemini-4-carbon` or `gemini-4-neon`. Use `gemini-3.5-flash-lite`.
 - **"The program could not reach Google"**: check the internet, and turn off any
   VPN or college network that blocks HTTPS.
 - **"The search tool returned nothing"**: DuckDuckGo rate-limits quick repeat
