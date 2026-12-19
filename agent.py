@@ -26,6 +26,7 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.graph.message import add_messages
 
 from llm import AgentError, explain, get_llm, get_llm_with_tools
+from memory import build_checkpointer
 from tools import calculate, web_search
 
 # Safety brake: never let a specialist use a tool more than this many times in
@@ -113,7 +114,13 @@ def supervisor_node(state: AgentState) -> dict:
     web-search agent. A wrong guess costs one wasted step, never a wrong
     answer, because each specialist still decides its own next move.
     """
-    question = state["messages"][0]
+    # The newest question, not the first one: when memory is on, the saved
+    # conversation is in front of it.
+    question = next(
+        message
+        for message in reversed(state["messages"])
+        if isinstance(message, HumanMessage)
+    )
     reply = get_llm().invoke([SystemMessage(content=SUPERVISOR_PROMPT), question])
     choice = message_text(reply).strip().upper()
     return {"worker": "math" if "MATH" in choice else "search"}
@@ -202,8 +209,12 @@ def route_after_tools(state: AgentState) -> str:
     return "math_agent" if state["worker"] == "math" else "search_agent"
 
 
-def build_graph():
-    """Wire the nodes together. Read this to see the whole system."""
+def build_graph(checkpointer=None):
+    """Wire the nodes together. Read this to see the whole system.
+
+    `checkpointer` is where the conversation is saved between runs. With None
+    the graph keeps everything in memory, which is what step 2 did.
+    """
     graph = StateGraph(AgentState)
 
     graph.add_node("supervisor", supervisor_node)
@@ -231,11 +242,15 @@ def build_graph():
     )
     graph.add_edge("final_answer", END)
 
-    return graph.compile()
+    return graph.compile(checkpointer=checkpointer)
 
+
+# Where the conversation is saved: Postgres if .env has DATABASE_URL, memory
+# if it does not. MEMORY_LINE is the one line both front ends print.
+CHECKPOINTER, MEMORY_LINE = build_checkpointer()
 
 # Build once when the module is imported, so the CLI and the web app reuse it.
-GRAPH = build_graph()
+GRAPH = build_graph(CHECKPOINTER)
 
 
 def build_trace(state: dict) -> list[dict]:
@@ -265,17 +280,32 @@ def build_trace(state: dict) -> list[dict]:
     return trace
 
 
-def ask(question: str) -> dict:
-    """Run one question through the system: answer, sources, trace, handler."""
+def ask(question: str, thread_id: str = "cli") -> dict:
+    """Run one question: answer, sources, trace, handler.
+
+    `thread_id` is the name of the saved conversation. Two questions with the
+    same thread id remember each other; a new id starts from nothing.
+    """
+    config = {"configurable": {"thread_id": thread_id}} if CHECKPOINTER else None
+
+    # What is already saved for this conversation, so the trace below shows
+    # this question only.
+    saved_values = {}
+    if CHECKPOINTER:
+        saved = GRAPH.get_state(config)
+        saved_values = saved.values or {}
+    saved_messages = len(saved_values.get("messages", []))
+
+    # steps starts again for each question, so the safety brake counts this
+    # question and not the whole conversation. sources are kept across
+    # questions, so an old [1] still points at the page it came from.
+    turn = {"messages": [HumanMessage(content=question)], "steps": 0}
+    if not saved_values:
+        turn["sources"] = []
+        turn["worker"] = ""
+
     try:
-        final_state = GRAPH.invoke(
-            {
-                "messages": [HumanMessage(content=question)],
-                "sources": [],
-                "steps": 0,
-                "worker": "",
-            }
-        )
+        final_state = GRAPH.invoke(turn, config)
     except AgentError:
         raise
     except Exception as error:
@@ -293,7 +323,11 @@ def ask(question: str) -> dict:
     return {
         "answer": answer,
         "sources": final_state["sources"],
-        "trace": build_trace(final_state),
+        "trace": build_trace(
+            {"worker": worker, "messages": final_state["messages"][saved_messages:]}
+        ),
         "worker": worker,
         "handled_by": WORKER_LABEL.get(worker, worker),
+        "thread_id": thread_id,
+        "memory": MEMORY_LINE,
     }

@@ -1,12 +1,14 @@
 # Agent Orchestration System
 
-A supervisor agent that picks a specialist, and two specialists that do the
-work.
+A supervisor agent that picks a specialist, two specialists that do the work,
+and a conversation that is remembered between runs.
 
-This is step 2 of a bigger project: an agent orchestration system. Step 1 was one
-agent with one tool. Step 2 adds a second specialist and a supervisor that
-decides which one handles each question. Later steps add saved memory, a human
-approval step, background jobs and a deployed demo.
+This is step 3 of a bigger project: an agent orchestration system. Step 1 was one
+agent with one tool. Step 2 added a second specialist and a supervisor that
+decides which one handles each question. Step 3 saves the conversation in
+Postgres, so a follow-up question knows what you asked before. Later steps add
+long-term recall from documents, a human approval step, background jobs and a
+deployed demo.
 
 ## What it does
 
@@ -17,6 +19,10 @@ You ask a question. Three things happen, in order:
    to look something up, and cites the pages it used as [1], [2]. The math
    agent uses the calculator tool instead of doing arithmetic in its head.
 3. You get one answer, plus the sources if the search agent was used.
+
+With a database set up, all of that is saved under a conversation name, so the
+next question in the same conversation starts with the earlier ones in front of
+it.
 
 Nobody tells the search agent to search; the model chooses. That loop, a model
 plus tools plus a decision about what to do next, is what the word "agent"
@@ -114,6 +120,7 @@ specialist used.
 | `app.py` | The same thing as a Streamlit page. |
 | `requirements.txt` | The packages to install. |
 | `.env.example` | The settings you copy into `.env`. |
+| `memory.py` | Where the conversation is saved: Postgres when `DATABASE_URL` is set, memory when it is not. |
 | `MAX_STEPS` in `agent.py` | The safety brake. A specialist may use its tool at most 6 times per question, then it must answer. |
 
 Read the code in this order: `tools.py`, `llm.py`, `agent.py`, `cli.py`.
@@ -144,6 +151,49 @@ The supervisor is the interesting part, and it is about fifteen lines. Read
 sentence: the model reads the question and a two-line menu, and answers with one
 word.
 
+## Saved state (step 3)
+
+By default nothing is saved: each run starts from nothing, which is what step 2
+did. To keep a conversation, put a Postgres connection string in `.env`:
+
+```
+DATABASE_URL=postgresql://postgres.abcdefghijklm:yourpassword@aws-0-ap-south-1.pooler.supabase.com:6543/postgres
+```
+
+Free Postgres: supabase.com, new project, then Project Settings, Database,
+Connection string, URI. The program adds `sslmode=require` itself when the URL
+does not have it, because Supabase refuses a connection without TLS.
+
+Then install the two new packages and run it as usual:
+
+```
+pip install -r requirements.txt
+```
+
+Every start prints one line, either
+`Memory: on, this conversation is saved in Postgres` or `Memory: off, this run
+forgets everything when it ends (no DATABASE_URL in .env)`. If the database
+cannot be reached, the line says why and the program keeps working without
+memory, because a beginner should never get a crash for this.
+
+The conversation name is what ties questions together:
+
+- Terminal: the name is `cli`, so your next `python cli.py "..."` remembers the
+  last one. `python cli.py --fresh "..."` starts a new conversation.
+- Web page: one conversation per browser tab, shown under the answer. The "New
+  conversation" button starts a fresh one.
+
+Two questions that prove it works:
+
+```
+python cli.py "what is 18 percent of 1250"
+python cli.py "and what about 20 percent?"
+```
+
+The second one answers 250 without you repeating the 1250, because the first
+question is still in front of it. The same two questions work on the web page,
+in one tab.
+
 ## If something goes wrong
 
 The program prints one sentence and stops. It never dumps a traceback on you.
@@ -167,10 +217,18 @@ Here is what each sentence means and what to do.
 - **"The search tool returned nothing"**: DuckDuckGo rate-limits quick repeat
   searches. Wait a minute and ask again.
 - **`pip install` complains about Python 3.9**: use Python 3.10 or newer.
+- **"Memory: off, could not reach the database"**: the rest of the line says
+  why. Usually the password in `DATABASE_URL` is wrong, the Supabase project is
+  paused (free projects pause after a week of no use, open the dashboard to
+  wake it), or the password contains a character that has to be encoded: `@`
+  becomes `%40`, `#` becomes `%23`, `:` becomes `%3A`.
+- **The connection string ends in `[YOUR-PASSWORD]`**: that is the placeholder
+  from the Supabase dashboard. Put the real database password there.
 
-## What step 3 adds
+## What step 4 adds
 
-Saved state. Right now a run lives and dies inside one process: stop the
-program and everything it learned is gone. Step 3 gives the graph a place to
-save each run, so a long job can be paused, looked at, and picked up again
-where it stopped. Same nodes, plus a checkpointer.
+Long-term recall. Step 3 remembers the conversation you are having; it does not
+remember anything you told it last month, and it cannot read your own
+documents. Step 4 stores those in ChromaDB and lets an agent look things up
+before it answers, which is the difference between remembering a chat and
+knowing your notes.

@@ -8,30 +8,45 @@ specialist choosing to use a tool before it answered. That is the thing to
 point at in a demo.
 """
 
+import uuid
+
 import streamlit as st
 
-from agent import ask
+from agent import MEMORY_LINE, ask
 from llm import AgentError, explain
 
 st.set_page_config(page_title="Agent Orchestration System", page_icon="🔎")
 
 st.title("Agent Orchestration System")
 st.caption(
-    "Step 2: a supervisor picks a specialist, and the specialist decides when "
-    "to use its tool. Search questions go to the search agent, calculations go "
-    "to the math agent."
+    "Step 3: a supervisor picks a specialist, the specialist decides when to "
+    "use its tool, and the conversation is saved so a follow-up is remembered."
 )
+
+st.caption(MEMORY_LINE)
+
+# One conversation per browser tab. It survives every question in this tab, so
+# "and what about 20 percent?" still knows what you asked before.
+if "thread_id" not in st.session_state:
+    st.session_state.thread_id = "web-" + uuid.uuid4().hex[:8]
 
 question = st.text_input(
     "Your question",
     placeholder="For example: what is the newest Python version? Or: (1250 * 18) / 100",
 )
 
-if st.button("Ask", type="primary") and question.strip():
+col1, col2 = st.columns([1, 3])
+ask_clicked = col1.button("Ask", type="primary")
+if col2.button("New conversation"):
+    # A new name means a new conversation: nothing is remembered.
+    st.session_state.thread_id = "web-" + uuid.uuid4().hex[:8]
+    st.rerun()
+
+if ask_clicked and question.strip():
     # One sentence instead of a traceback, same as the terminal version.
     try:
         with st.spinner("The agent is working..."):
-            result = ask(question)
+            result = ask(question, st.session_state.thread_id)
     except AgentError as error:
         st.error("Setup problem: " + str(error))
         st.stop()
@@ -39,7 +54,12 @@ if st.button("Ask", type="primary") and question.strip():
         st.error("Something went wrong: " + explain(error))
         st.stop()
 
-    st.caption("Handled by: " + result["handled_by"])
+    st.caption(
+        "Handled by: "
+        + result["handled_by"]
+        + "  ·  conversation: "
+        + st.session_state.thread_id
+    )
 
     st.subheader("Answer")
     st.markdown(result["answer"] or "_The agent did not return an answer._")

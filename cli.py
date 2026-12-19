@@ -2,28 +2,42 @@
 
     python cli.py "what is the newest Python version"
 
-It prints which agent handled the question, then the answer, then the sources.
-Nothing else: the raw search results and the step-by-step trace stay in the web
-page, where there is room for them.
+It prints one line about memory, which agent handled the question, the answer,
+and the sources. Nothing else: the step-by-step trace lives in the web page.
+
+With DATABASE_URL in .env the conversation is saved under the name "cli", so
+the next run remembers this one. `python cli.py --fresh "..."` starts a new
+conversation instead.
 """
 
 import sys
+import uuid
 
-from agent import ask
+from agent import MEMORY_LINE, ask
 from llm import AgentError, explain
+
+THREAD = "cli"
 
 
 def main() -> None:
-    if len(sys.argv) < 2:
+    args = sys.argv[1:]
+    thread_id = THREAD
+    if args and args[0] == "--fresh":
+        # A new name means a new conversation: nothing is remembered.
+        thread_id = "cli-" + uuid.uuid4().hex[:8]
+        args = args[1:]
+
+    if not args:
         print('Usage: python cli.py "your question here"')
+        print('       python cli.py --fresh "your question here"')
         raise SystemExit(1)
 
-    question = " ".join(sys.argv[1:])
+    question = " ".join(args)
 
     # One sentence instead of a traceback. A beginner should never have to read
     # a stack trace to find out that a key or a model name is wrong.
     try:
-        result = ask(question)
+        result = ask(question, thread_id)
     except AgentError as error:
         print("\nSetup problem: " + str(error))
         raise SystemExit(1)
@@ -33,6 +47,8 @@ def main() -> None:
     except Exception as error:
         print("\nSomething went wrong: " + explain(error))
         raise SystemExit(1)
+
+    print("\n" + MEMORY_LINE + " (conversation: " + thread_id + ")")
 
     print("\nHandled by")
     print("  " + result["handled_by"])

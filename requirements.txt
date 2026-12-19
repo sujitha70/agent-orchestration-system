@@ -13,5 +13,10 @@ ddgs>=9.0
 # Reads the .env file.
 python-dotenv>=1.0
 
+# Saved state between runs (step 3). Postgres is optional at runtime: with no
+# DATABASE_URL in .env the program keeps everything in memory instead.
+langgraph-checkpoint-postgres>=3.0,<4
+psycopg[binary,pool]>=3.2,<4
+
 # The web page (app.py). The CLI does not need it.
 streamlit>=1.40
