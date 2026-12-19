@@ -1,6 +1,10 @@
 # Your real key. Never commit this file.
 .env
 
+# The local vector store from step 4. It is your data, not code: it should not be
+# uploaded, and it is rebuilt from your own questions anyway.
+.chroma/
+
 # Python noise
 __pycache__/
 *.pyc

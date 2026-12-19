@@ -12,18 +12,20 @@ import uuid
 
 import streamlit as st
 
-from agent import MEMORY_LINE, ask
+from agent import MEMORY_LINE, RECALL_LINE, ask
 from llm import AgentError, explain
 
 st.set_page_config(page_title="Agent Orchestration System", page_icon="🔎")
 
 st.title("Agent Orchestration System")
 st.caption(
-    "Step 3: a supervisor picks a specialist, the specialist decides when to "
-    "use its tool, and the conversation is saved so a follow-up is remembered."
+    "Step 4: a supervisor picks a specialist, the specialist decides when to use "
+    "its tool, the conversation is saved, and earlier conversations are "
+    "remembered in ChromaDB."
 )
 
 st.caption(MEMORY_LINE)
+st.caption(RECALL_LINE)
 
 # One conversation per browser tab. It survives every question in this tab, so
 # "and what about 20 percent?" still knows what you asked before.
@@ -61,6 +63,10 @@ if ask_clicked and question.strip():
         + st.session_state.thread_id
     )
 
+    if result["recall_problem"] and result["recall_problem"] != RECALL_LINE:
+        # One clear sentence, in place of a traceback. The answer is still real.
+        st.caption(result["recall_problem"])
+
     st.subheader("Answer")
     st.markdown(result["answer"] or "_The agent did not return an answer._")
 
@@ -70,6 +76,24 @@ if ask_clicked and question.strip():
             st.markdown(f"**[{number}] [{source['title']}]({source['url']})**")
             if source["snippet"]:
                 st.caption(source["snippet"])
+
+    with st.expander("Memories used"):
+        # The small panel the brief asks for: exactly what the model was given
+        # from earlier conversations, so you can see recall working.
+        if result["memories"]:
+            for number, memory in enumerate(result["memories"], start=1):
+                st.markdown(f"**{number}.** {memory['text'].splitlines()[0]}")
+                st.caption(
+                    "what was answered: "
+                    + memory["text"].split("A: ", 1)[-1].splitlines()[0]
+                    + f"  ·  distance {memory['distance']}"
+                )
+        else:
+            st.caption(
+                "Nothing from earlier conversations was close enough to this "
+                "question. Ask something related to an earlier question and it "
+                "will appear here."
+            )
 
     with st.expander("What the agent did"):
         for number, step in enumerate(result["trace"], start=1):

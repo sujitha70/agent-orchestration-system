@@ -13,7 +13,7 @@ conversation instead.
 import sys
 import uuid
 
-from agent import MEMORY_LINE, ask
+from agent import MEMORY_LINE, RECALL_LINE, ask
 from llm import AgentError, explain
 from memory import close_memory
 
@@ -50,9 +50,20 @@ def main() -> None:
         raise SystemExit(1)
 
     print("\n" + MEMORY_LINE + " (conversation: " + thread_id + ")")
+    # One line about recall: the normal line, or the one sentence that says why
+    # it is off. Never both, and never a traceback.
+    print(result["recall_problem"] or result["recall"])
 
     print("\nHandled by")
     print("  " + result["handled_by"])
+
+    if result["memories"]:
+        print("\nRecalled from earlier conversations")
+        for memory in result["memories"]:
+            # One line per memory: the question it came from, and how close it
+            # was. Smaller distance means a closer match.
+            first = memory["text"].splitlines()[0]
+            print(f"  - {first}  (distance {memory['distance']})")
 
     print("\nAnswer")
     print(result["answer"])

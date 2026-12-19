@@ -27,6 +27,8 @@ from langgraph.graph.message import add_messages
 
 from llm import AgentError, explain, get_llm, get_llm_with_tools
 from memory import build_checkpointer
+from recall import RECALL_LINE, memory_block, recall, remember
+from recall import problem as recall_problem
 from tools import calculate, web_search
 
 # Safety brake: never let a specialist use a tool more than this many times in
@@ -84,12 +86,16 @@ class AgentState(TypedDict):
               in, so the answer can cite [1], [2] and the app can show them.
     steps:    how many times a specialist has spoken, used for the safety brake.
     worker:   which specialist the supervisor picked: "search" or "math".
+    memories: the few earlier exchanges that looked related to this question,
+              looked up from ChromaDB before the specialist spoke. It is replaced
+              for every question; it is not part of the chat.
     """
 
     messages: Annotated[list[AnyMessage], add_messages]
     sources: list[dict]
     steps: int
     worker: str
+    memories: list[dict]
 
 
 def message_text(message: AnyMessage) -> str:
@@ -130,7 +136,11 @@ def worker_node(prompt: str, tools: list):
     """Build one specialist: a short prompt, and the tools it may ask for."""
 
     def node(state: AgentState) -> dict:
-        conversation = [SystemMessage(content=prompt)] + state["messages"]
+        # The instructions, plus anything worth recalling from earlier
+        # conversations. With nothing to recall, memory_block returns "", so the
+        # prompt is exactly what it was in step 3.
+        instructions = prompt + memory_block(state.get("memories") or [])
+        conversation = [SystemMessage(content=instructions)] + state["messages"]
         reply = get_llm_with_tools(tools).invoke(conversation)
         return {"messages": [reply], "steps": state["steps"] + 1}
 
@@ -185,7 +195,8 @@ def final_answer_node(state: AgentState) -> dict:
         content="Stop using tools. Answer the question now with what you already "
         "have, and cite the numbers like [1] if you used search results."
     )
-    conversation = [SystemMessage(content=prompt)] + state["messages"] + [nudge]
+    instructions = prompt + memory_block(state.get("memories") or [])
+    conversation = [SystemMessage(content=instructions)] + state["messages"] + [nudge]
     return {"messages": [get_llm().invoke(conversation)]}
 
 
@@ -296,10 +307,19 @@ def ask(question: str, thread_id: str = "cli") -> dict:
         saved_values = saved.values or {}
     saved_messages = len(saved_values.get("messages", []))
 
+    # Before the specialist answers, look in ChromaDB for earlier conversations
+    # that are close in meaning to this question. Nothing related means an empty
+    # list, and the answer is exactly what step 3 produced.
+    memories = recall(question)
+
     # steps starts again for each question, so the safety brake counts this
     # question and not the whole conversation. sources are kept across
     # questions, so an old [1] still points at the page it came from.
-    turn = {"messages": [HumanMessage(content=question)], "steps": 0}
+    turn = {
+        "messages": [HumanMessage(content=question)],
+        "steps": 0,
+        "memories": memories,
+    }
     if not saved_values:
         turn["sources"] = []
         turn["worker"] = ""
@@ -319,6 +339,10 @@ def ask(question: str, thread_id: str = "cli") -> dict:
             answer = message_text(message).strip()
             break
 
+    # Now that there is an answer, save a two-line summary of this exchange, so
+    # a question in a later, separate conversation can find it.
+    remember(question, answer)
+
     worker = final_state.get("worker") or "search"
     return {
         "answer": answer,
@@ -330,4 +354,7 @@ def ask(question: str, thread_id: str = "cli") -> dict:
         "handled_by": WORKER_LABEL.get(worker, worker),
         "thread_id": thread_id,
         "memory": MEMORY_LINE,
+        "recall": RECALL_LINE,
+        "recall_problem": recall_problem(),
+        "memories": memories,
     }
