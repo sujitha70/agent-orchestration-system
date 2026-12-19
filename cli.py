@@ -16,6 +16,7 @@ import uuid
 from agent import MEMORY_LINE, RECALL_LINE, ask
 from llm import AgentError, explain
 from memory import close_memory
+from recall import MIN_SIMILARITY, NEAR_MISS, last_best
 
 THREAD = "cli"
 
@@ -60,10 +61,19 @@ def main() -> None:
     if result["memories"]:
         print("\nRecalled from earlier conversations")
         for memory in result["memories"]:
-            # One line per memory: the question it came from, and how close it
-            # was. Smaller distance means a closer match.
+            # One line per memory: the question it came from, and how alike it
+            # was. A similarity near 1 means a close match.
             first = memory["text"].splitlines()[0]
-            print(f"  - {first}  (distance {memory['distance']})")
+            print(f"  - {first}  (similarity {memory['score']})")
+    else:
+        # Nothing was close enough. Saying how close the best one was makes a
+        # threshold set too high obvious instead of silent.
+        best = last_best()
+        if best and best["score"] >= MIN_SIMILARITY - NEAR_MISS:
+            print(
+                "\nNo memory was close enough this time "
+                f"(closest similarity {best['score']}, {MIN_SIMILARITY} is needed)"
+            )
 
     print("\nAnswer")
     print(result["answer"])

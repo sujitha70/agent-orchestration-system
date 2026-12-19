@@ -18,11 +18,5 @@ python-dotenv>=1.0
 langgraph-checkpoint-postgres>=3.0,<4
 psycopg[binary,pool]>=3.2,<4
 
-# Long-term recall (step 4). ChromaDB is a vector database that runs inside the
-# project folder: no server, no key, no bill. It is optional at runtime - with it
-# missing the program still answers, it just does not remember old conversations.
-# Tested with 1.5.9; the <2 stops a future rewrite of the ChromaDB API.
-chromadb>=1.5,<2
-
 # The web page (app.py). The CLI does not need it.
 streamlit>=1.40

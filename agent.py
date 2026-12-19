@@ -87,7 +87,7 @@ class AgentState(TypedDict):
     steps:    how many times a specialist has spoken, used for the safety brake.
     worker:   which specialist the supervisor picked: "search" or "math".
     memories: the few earlier exchanges that looked related to this question,
-              looked up from ChromaDB before the specialist spoke. It is replaced
+              looked up from the memory file before the specialist spoke. It is replaced
               for every question; it is not part of the chat.
     """
 
@@ -307,7 +307,7 @@ def ask(question: str, thread_id: str = "cli") -> dict:
         saved_values = saved.values or {}
     saved_messages = len(saved_values.get("messages", []))
 
-    # Before the specialist answers, look in ChromaDB for earlier conversations
+    # Before the specialist answers, look in the memory file for earlier conversations
     # that are close in meaning to this question. Nothing related means an empty
     # list, and the answer is exactly what step 3 produced.
     memories = recall(question)

@@ -8,10 +8,12 @@ This is step 4 of a bigger project: an agent orchestration system. Step 1 was on
 agent with one tool. Step 2 added a second specialist and a supervisor that
 decides which one handles each question. Step 3 saves the conversation in
 Postgres, so a follow-up question knows what you asked before. Step 4 adds
-long-term recall: every exchange is summarised into a local ChromaDB store, and
-the few most related summaries are put in front of the model before it answers.
-Later steps add recall from your own documents, a human approval step,
-background jobs and a deployed demo.
+long-term recall: every exchange is summarised into a small file in the project,
+and the few most related summaries are put in front of the model before it
+answers.
+
+Later steps add recall from your own documents (PDFs and notes), a human
+approval step before risky actions, background jobs and a deployed demo.
 
 ## What it does
 
@@ -124,7 +126,7 @@ specialist used.
 | `requirements.txt` | The packages to install. |
 | `.env.example` | The settings you copy into `.env`. |
 | `memory.py` | Where the conversation is saved: Postgres when `DATABASE_URL` is set, memory when it is not. |
-| `recall.py` | Long-term recall: the ChromaDB store, what gets saved after an answer, and what gets looked up before the next one. |
+| `recall.py` | Long-term recall: the memory file, the Gemini embedding calls, the similarity lookup, and what gets saved after an answer. |
 | `MAX_STEPS` in `agent.py` | The safety brake. A specialist may use its tool at most 6 times per question, then it must answer. |
 
 Read the code in this order: `tools.py`, `llm.py`, `agent.py`, `cli.py`.
@@ -221,11 +223,11 @@ Here is what each sentence means and what to do.
 - **"The search tool returned nothing"**: DuckDuckGo rate-limits quick repeat
   searches. Wait a minute and ask again.
 - **`pip install` complains about Python 3.9**: use Python 3.10 or newer.
-- **"Recall: off, the memory store could not be used"**: the rest of the line says
-  why. Usually the `.chroma` folder is locked by another copy of the program, or
-  the first-time model download was blocked by a network that filters downloads.
-  The agent still answers, it just does not use old memories. Ask again once the
-  download is allowed, or delete `.chroma` and let it be created again.
+- **"Recall: off, the embedding call failed"**: the rest of the line says why.
+  Usually the Gemini key is wrong, the free-tier limit for embeddings was hit, or
+  the network blocked the call. The agent still answers, it just does not use old
+  memories. Fix the key or wait a minute and ask again. If it keeps happening,
+  delete the `.recall` folder to start the memory fresh.
 - **"Memory: off, could not reach the database"**: the rest of the line says
   why. Usually the password in `DATABASE_URL` is wrong, the Supabase project is
   paused (free projects pause after a week of no use, open the dashboard to
@@ -240,44 +242,51 @@ Step 3 remembers one conversation. Step 4 remembers across conversations: close
 the terminal, start a new one, and the agent can still use something you told it
 before.
 
-It is two steps, in `recall.py`, called from `ask()` in `agent.py`:
+It is three steps, in `recall.py`, called from `ask()` in `agent.py`:
 
-1. **Before answering**, `recall(question)` asks ChromaDB for the three earlier
-   exchanges that are closest in meaning to this question. ChromaDB compares
-   meaning, not spelling, so "when do I write my exam" finds a memory that says
-   "your exam is on 14 March". Anything further away than a distance of 1.4 is
+1. **Before answering**, `recall(question)` turns the question into a vector (a
+   list of numbers) with Gemini's embedding model, and compares it with the
+   vectors of every saved exchange. Comparing vectors is one small formula,
+   cosine similarity, so plain Python does it. The comparison is about meaning,
+   not spelling, so "when do I write my exam" finds a memory that says "your exam
+   is on 14 March". The three closest are kept, and any that score below 0.6 are
    dropped instead of being forced into the prompt.
-2. **The three texts go into the specialist's instructions**, under a line that
-   says they are real but may be out of date, and that the model must not invent
-   anything that is not in them. Nothing related to recall means an empty list,
-   the instruction block is not added at all, and the prompt is exactly what it
-   was in step 3.
+2. **Those texts go into the specialist's instructions**, under a line that says
+   they are real but may be out of date, and that the model must not invent
+   anything that is not in them. Nothing related means an empty list, the
+   instruction block is not added at all, and the prompt is exactly what it was
+   in step 3.
 3. **After answering**, `remember(question, answer)` saves two lines, the
-   question and the answer, into the same store. Two lines is the whole
-   "summary": it is enough for the next question to match against, and it costs
-   no extra model call and no extra money.
+   question and the answer, plus the vector of those two lines. Two lines is the
+   whole "summary": it is enough for the next question to match against, and it
+   costs no extra model call.
 
-Where the memories live: the `.chroma` folder next to `agent.py`. There is no
-server to start, no account, no API key and no bill. Delete that folder and the
-agent forgets everything. It is in `.gitignore`, so your questions are never
-uploaded to GitHub.
+Where the memories live: one JSON file, `.recall/memories.json`, in the project
+folder. It is your data, so it is in `.gitignore` and never uploaded to GitHub.
+Delete the `.recall` folder and the agent forgets everything.
 
-The first time it stores or looks something up, ChromaDB downloads a small
-embedding model (all-MiniLM-L6-v2, about 80 MB) into your user folder and keeps
-it there. That happens once; after that it works offline. Nothing else is
-downloaded, and anonymous usage reporting is switched off.
+This project does **not** use ChromaDB. It uses Gemini's embedding API plus that
+small local file. ChromaDB was the plan, but its install pulls in onnxruntime,
+which has no wheel for Python 3.15, so `pip install` failed on this machine. The
+Gemini embeddings need no new package, no download and no second key: the same
+`GEMINI_API_KEY` already in `.env` is used, and embeddings are free on the free
+tier. Say "Gemini embeddings with a small local vector store", not "ChromaDB".
 
 Every start prints a second line under the memory line, either
-`Recall: on, earlier conversations are remembered in the .chroma folder` or
-`Recall: off, earlier conversations are not remembered (ChromaDB is not
-installed: pip install -r requirements.txt)`. If ChromaDB is installed but the
-store cannot be opened, the line says why and the program carries on without
-recall: the answer is still a real answer, it just does not use old memories.
+`Recall: on, earlier conversations are remembered with Gemini embeddings (stored
+in the .recall folder)` or `Recall: off, earlier conversations are not
+remembered (no GEMINI_API_KEY in .env)`. If the embedding call fails, for
+example because the key is wrong or the free-tier limit is hit, the line says
+why and the program carries on without recall: the answer is still a real
+answer, it just does not use old memories.
 
 You can see what was used. In the terminal, a question that found something
 prints a short `Recalled from earlier conversations` list before the answer, one
-line per memory with its distance. On the web page it is the small
-`Memories used` panel under the answer. Smaller distance means a closer match.
+line per memory with its similarity. On the web page it is the small
+`Memories used` panel under the answer. A similarity near 1 means a close match;
+0.6 is the line below which a memory is ignored. If unrelated memories start
+showing up, raise `MIN_SIMILARITY` in `recall.py` to 0.7; if a related one is
+missed, lower it to 0.5.
 
 Two questions that prove it works, in two separate runs and two separate
 conversations:
@@ -292,4 +301,5 @@ front of it. The only way it can answer 14 March is the memory written by the
 first run, which is exactly what the `Recalled from earlier conversations` list
 shows.
 
-To start again from an empty memory, delete the `.chroma` folder.
+The file keeps the newest 500 exchanges, so it stays small. To start again from
+an empty memory, delete the `.recall` folder.

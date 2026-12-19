@@ -13,6 +13,7 @@ import uuid
 import streamlit as st
 
 from agent import MEMORY_LINE, RECALL_LINE, ask
+from recall import MIN_SIMILARITY, NEAR_MISS, last_best
 from llm import AgentError, explain
 
 st.set_page_config(page_title="Agent Orchestration System", page_icon="🔎")
@@ -21,7 +22,7 @@ st.title("Agent Orchestration System")
 st.caption(
     "Step 4: a supervisor picks a specialist, the specialist decides when to use "
     "its tool, the conversation is saved, and earlier conversations are "
-    "remembered in ChromaDB."
+    "remembered with Gemini embeddings."
 )
 
 st.caption(MEMORY_LINE)
@@ -86,13 +87,22 @@ if ask_clicked and question.strip():
                 st.caption(
                     "what was answered: "
                     + memory["text"].split("A: ", 1)[-1].splitlines()[0]
-                    + f"  ·  distance {memory['distance']}"
+                    + f"  ·  similarity {memory['score']}"
                 )
         else:
+            best = last_best()
+            near = bool(best) and best["score"] >= MIN_SIMILARITY - NEAR_MISS
             st.caption(
                 "Nothing from earlier conversations was close enough to this "
-                "question. Ask something related to an earlier question and it "
-                "will appear here."
+                "question."
+                + (
+                    f" The closest was {best['score']}, and {MIN_SIMILARITY} is "
+                    "needed."
+                    if near
+                    else ""
+                )
+                + " Ask something related to an earlier question and it will "
+                "appear here."
             )
 
     with st.expander("What the agent did"):
