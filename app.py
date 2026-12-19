@@ -239,7 +239,7 @@ from agent import (
     build_trace, message_text,
 )
 from llm import AgentError, explain
-from memory import database_url
+from memory import database_url, log_chat_turn
 from recall import MIN_SIMILARITY, NEAR_MISS, last_best, problem
 
 
@@ -518,6 +518,7 @@ st.html(f"""
   <div class="agent-statuses">{status_chip('Memory', MEMORY_LINE)}{status_chip('Recall', recall_status)}</div>
 </div>
 """)
+st.caption("The app owner can read saved prompts and answers in the database. Avoid entering passwords or other sensitive information.")
 if MEMORY_LINE.startswith("Memory: off"):
     st.caption(MEMORY_LINE)
 if recall_status.startswith("Recall: off"):
@@ -558,6 +559,7 @@ if question:
     except Exception as error:
         st.error("Something went wrong: " + explain(error))
     else:
+        log_chat_turn(email, thread_id, question, result["answer"])
         if not chat["title"]:
             chat["title"] = title_for(question)
         previous_sources = chat["turns"][-1]["result"]["sources"] if chat["turns"] else []

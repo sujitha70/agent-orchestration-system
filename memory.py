@@ -24,6 +24,50 @@ load_dotenv()
 # prints a "cannot join thread at interpreter shutdown" traceback after the
 # answer. Closing it first keeps the terminal clean.
 _POOL = None
+_AUDIT_READY = False
+_AUDIT_LOG = logging.getLogger(__name__)
+
+
+def setup_chat_log(pool) -> bool:
+    """Keep transcripts out of the public Supabase API schema."""
+    try:
+        with pool.connection(timeout=2) as conn, conn.transaction():
+            conn.execute("SET LOCAL statement_timeout = '2000ms'")
+            conn.execute("CREATE SCHEMA IF NOT EXISTS app_private")
+            conn.execute("REVOKE ALL ON SCHEMA app_private FROM PUBLIC")
+            conn.execute("""CREATE TABLE IF NOT EXISTS app_private.chat_log (
+                id BIGSERIAL PRIMARY KEY,
+                owner_email TEXT NOT NULL,
+                conversation_id TEXT NOT NULL,
+                role TEXT NOT NULL CHECK (role IN ('user', 'assistant')),
+                content TEXT NOT NULL,
+                created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+            )""")
+            conn.execute("ALTER TABLE app_private.chat_log ENABLE ROW LEVEL SECURITY")
+            conn.execute("REVOKE ALL ON TABLE app_private.chat_log FROM PUBLIC")
+            conn.execute("""CREATE INDEX IF NOT EXISTS chat_log_owner_email_created_at_idx
+                            ON app_private.chat_log (owner_email, created_at)""")
+        return True
+    except Exception as error:
+        # Do not include query text, database connection info, or user content.
+        _AUDIT_LOG.warning("Chat audit setup failed (%s)", type(error).__name__)
+        return False
+
+
+def log_chat_turn(owner_email: str, conversation_id: str, prompt: str, answer: str) -> None:
+    """Audit a completed web turn as a pair, without affecting the reply."""
+    if _POOL is None or not _AUDIT_READY or not owner_email:
+        return
+    try:
+        with _POOL.connection(timeout=2) as conn, conn.transaction():
+            conn.execute("SET LOCAL statement_timeout = '2000ms'")
+            conn.execute(
+                """INSERT INTO app_private.chat_log (owner_email, conversation_id, role, content)
+                   VALUES (%s, %s, 'user', %s), (%s, %s, 'assistant', %s)""",
+                (owner_email, conversation_id, prompt, owner_email, conversation_id, answer),
+            )
+    except Exception as error:
+        _AUDIT_LOG.warning("Chat audit write failed (%s)", type(error).__name__)
 
 MEMORY_ON = "Memory: on, this conversation is saved in Postgres"
 MEMORY_OFF = (
@@ -59,7 +103,7 @@ def close_memory() -> None:
 
 def build_checkpointer():
     """Return (saver, one line about memory). The saver is None when off."""
-    global _POOL
+    global _POOL, _AUDIT_READY
 
     url = database_url()
     if not url:
@@ -94,6 +138,7 @@ def build_checkpointer():
         saver = PostgresSaver(pool)
         saver.setup()  # creates the checkpoint tables the first time only
         _POOL = pool
+        _AUDIT_READY = setup_chat_log(pool)
         # Closed at exit for the terminal, and by the web page when it stops.
         atexit.register(close_memory)
         return saver, MEMORY_ON
