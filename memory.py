@@ -11,12 +11,19 @@ A missing or broken database never stops the program. It prints one line
 saying memory is off, and carries on.
 """
 
+import atexit
 import logging
 import os
 
 from dotenv import load_dotenv
 
 load_dotenv()
+
+# The open pool, so it can be closed before Python shuts down. Left open, its
+# worker threads are still running when the interpreter exits, and Python
+# prints a "cannot join thread at interpreter shutdown" traceback after the
+# answer. Closing it first keeps the terminal clean.
+_POOL = None
 
 MEMORY_ON = "Memory: on, this conversation is saved in Postgres"
 MEMORY_OFF = (
@@ -37,8 +44,23 @@ def database_url() -> str:
     return url
 
 
+def close_memory() -> None:
+    """Close the database connections. Quiet, and safe to call twice."""
+    global _POOL
+    pool, _POOL = _POOL, None
+    if pool is None:
+        return
+    try:
+        pool.close()
+    except Exception:
+        # Nothing useful to say at exit: the program is already finished.
+        pass
+
+
 def build_checkpointer():
     """Return (saver, one line about memory). The saver is None when off."""
+    global _POOL
+
     url = database_url()
     if not url:
         return None, MEMORY_OFF
@@ -71,10 +93,14 @@ def build_checkpointer():
         )
         saver = PostgresSaver(pool)
         saver.setup()  # creates the checkpoint tables the first time only
+        _POOL = pool
+        # Closed at exit for the terminal, and by the web page when it stops.
+        atexit.register(close_memory)
         return saver, MEMORY_ON
     except Exception as error:
         # A wrong URL, a paused Supabase project or no internet must not stop
         # her program. One line, then keep going without memory.
+        _POOL = None
         text = str(error).strip()
         first = text.splitlines()[0][:200] if text else "unknown error"
         return None, (

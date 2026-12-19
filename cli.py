@@ -15,6 +15,7 @@ import uuid
 
 from agent import MEMORY_LINE, ask
 from llm import AgentError, explain
+from memory import close_memory
 
 THREAD = "cli"
 
@@ -65,4 +66,10 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    # Every way out of main - a normal finish, a setup problem, Ctrl+C - lands
+    # here, so the database connections are closed before Python shuts down and
+    # nothing is printed after the answer.
+    try:
+        main()
+    finally:
+        close_memory()
