@@ -219,7 +219,10 @@ def _read_row(conn, email: str):
 def smtp_settings() -> dict:
     """The mail settings from .env, or an empty dict when they are missing."""
     user = (os.getenv("SMTP_USER") or "").strip()
-    password = (os.getenv("SMTP_PASS") or "").strip()
+    # Gmail shows an app password in four groups of four letters, and people
+    # paste it with the spaces. The spaces are not part of the password, so they
+    # are removed here instead of failing with a confusing login error.
+    password = (os.getenv("SMTP_PASS") or "").replace(" ", "").strip()
     if not user or not password:
         return {}
 

@@ -183,8 +183,8 @@ program, which you can delete at any time without touching your real password.
    Security, 2-Step Verification, App passwords, at the bottom).
 3. Type a name you will recognise later, for example `agent orchestration`,
    and press **Create**.
-4. Google shows a 16-letter password in four groups. Copy it and remove the
-   spaces.
+4. Google shows a 16-letter password in four groups. Copy it as it is; the
+   spaces are ignored by the program, so pasting it with them is fine.
 5. Put it in `.env`:
 
 ```
