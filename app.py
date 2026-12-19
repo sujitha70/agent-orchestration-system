@@ -12,6 +12,20 @@ import uuid
 
 import streamlit as st
 
+# On Streamlit Community Cloud the settings live in the app's Secrets box, not
+# in a .env file. Reading st.secrets copies those values into the environment,
+# which is where llm.py, memory.py and recall.py look for them. Locally there
+# is no secrets file, so nothing is copied and .env keeps working as before.
+import os
+
+try:
+    for _name, _value in st.secrets.items():
+        if isinstance(_value, str) and not os.environ.get(_name):
+            os.environ[_name] = _value
+except Exception:
+    pass  # No secrets file: this is a local run, and .env is used instead.
+
+
 from agent import MEMORY_LINE, RECALL_LINE, ask
 from recall import MIN_SIMILARITY, NEAR_MISS, last_best
 from llm import AgentError, explain
