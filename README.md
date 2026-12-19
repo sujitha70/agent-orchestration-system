@@ -51,7 +51,12 @@ not know.
 - Python 3.10 or newer.
 - A free Gemini API key from Google AI Studio. The free tier does not ask for a
   card. Get one at https://aistudio.google.com/apikey
-- That is all. The web search runs on DuckDuckGo and needs no key, no account.
+- That is all for the agent. The web search runs on DuckDuckGo and needs no
+  key, no account.
+- For the web page's login, a Gmail **app password**: the page emails you a
+  6-digit code, and an app password is what lets it send mail as you. Steps are
+  under [Login with email OTP](#login-with-email-otp). It is free and takes two
+  minutes.
 
 ## Which model
 
@@ -114,7 +119,109 @@ That opens http://localhost:8501 in your browser. Type a question, press Ask,
 and open "What the agent did" to see the supervisor's choice and the tool the
 specialist used.
 
-## What each file is for
+## Login with email OTP
+
+The web page starts with a login, because the agent spends Gemini quota and
+saves conversations: the page should know who is asking, and two people using
+it should not share one memory.
+
+The flow, exactly as you see it on the page:
+
+1. Type your email and press **Send OTP**.
+2. A 6-digit code is emailed to that address. It works for 5 minutes.
+3. Type the code and press **Verify**. Only then does the agent appear. Nothing
+   in the agent runs before that: no question box, no model call.
+4. Your email sits in the sidebar with a **Log out** button. Logging out takes
+   you back to the login page.
+
+The code rules, and why each one is there:
+
+| Rule | Why |
+| --- | --- |
+| 6 digits, from `secrets`, not `random` | `random` is predictable if you see a few of its outputs, and a login code must not be |
+| Stored as a PBKDF2-SHA256 hash with a random salt | a 6-digit code is only a million possibilities, so a fast hash could be reversed in a moment; 100,000 rounds makes that slow, and the salt stops one prepared table of answers being reused |
+| Dies after 5 minutes | a code sitting in an inbox should not work tomorrow |
+| Dies after one successful use | a code read over a shoulder cannot be replayed |
+| Dies after 5 wrong tries | a million possibilities are not guessable at 5 tries per code |
+| 3 codes per email per 10 minutes | stops someone using the page to flood an inbox |
+| One code per email at a time | asking for a new code replaces the old one, so there is never a pile of live codes |
+| Compared with `hmac.compare_digest` | the check takes the same time whatever is wrong, so timing says nothing |
+| Never printed, never logged | in real mode the code leaves the program only inside the email |
+| The same sentence for every address | the page never says whether an email has been seen before |
+
+The codes live in one small table in the same Postgres as the conversations,
+created automatically the first time the page runs:
+
+```sql
+CREATE TABLE IF NOT EXISTS email_login_codes (
+    email             text PRIMARY KEY,
+    code_salt         text NOT NULL,
+    code_hash         text NOT NULL,
+    expires_at        timestamptz NOT NULL,
+    attempts          integer NOT NULL DEFAULT 0,
+    used              boolean NOT NULL DEFAULT false,
+    window_started_at timestamptz NOT NULL DEFAULT now(),
+    sends_in_window   integer NOT NULL DEFAULT 0,
+    created_at        timestamptz NOT NULL DEFAULT now()
+)
+```
+
+The email is also the owner of everything else. Your conversation is saved
+under a name that starts with your email, and every memory written to
+`.recall/memories.json` carries the email that wrote it, so recall only ever
+brings back your own earlier questions.
+
+### Turning on real email (Gmail app password)
+
+A normal Gmail password will not work here, and Google blocks it on purpose.
+What you need is an app password: a 16-letter password that is only for this
+program, which you can delete at any time without touching your real password.
+
+1. Open https://myaccount.google.com/security and turn on **2-Step
+   Verification** if it is off. App passwords only exist when it is on.
+2. Open https://myaccount.google.com/apppasswords (or: Google Account,
+   Security, 2-Step Verification, App passwords, at the bottom).
+3. Type a name you will recognise later, for example `agent orchestration`,
+   and press **Create**.
+4. Google shows a 16-letter password in four groups. Copy it and remove the
+   spaces.
+5. Put it in `.env`:
+
+```
+SMTP_USER=your.address@gmail.com
+SMTP_PASS=the16letterpassword
+```
+
+6. Restart the page (`streamlit run app.py`). The login page now offers the
+   email box instead of the "not set up yet" sentence.
+
+To switch it off again, delete the app password on the same page and clear
+`SMTP_PASS`. Your Gmail password is never involved.
+
+### What can go wrong
+
+Every failure is one sentence on the page, never a traceback.
+
+- **"Email sending is not set up yet. Add SMTP_USER and SMTP_PASS to .env"**:
+  the two lines are missing, or `.env` is in the wrong folder.
+- **"Gmail did not accept the app password"**: Gmail said "Username and
+  Password not accepted". The app password is wrong, was deleted, or was typed
+  with its spaces. Create a new app password; do **not** change your Gmail
+  account password.
+- **"You asked for too many codes. Wait 8 minutes"**: the 3-per-10-minutes
+  limit. Wait, or use another address.
+- **"That code is not right ... (4 tries left)"**: a typo, or an older email.
+  Use the newest code.
+- **"That code has expired"**: more than 5 minutes passed. Press **Send OTP**
+  again.
+- **"Too many wrong tries for this code"**: 5 wrong tries. Request a new code.
+- **"That code has already been used"**: codes work once. Request a new one.
+- **"Login could not reach the database"**: the same `DATABASE_URL` problem as
+  memory. The rest of the sentence says which.
+- **The email never arrives**: look in Spam, and check that `SMTP_USER` is the
+  exact address the app password was made for.
+
+
 
 | File | What it does |
 | --- | --- |
@@ -122,7 +229,8 @@ specialist used.
 | `llm.py` | Connects to Gemini and gives a model the tool list you pass it. |
 | `agent.py` | The whole system: the supervisor, the two specialists, the shared `tools` node, and the rule for when to stop. This is the file to read carefully. |
 | `cli.py` | Runs one question in the terminal. |
-| `app.py` | The same thing as a Streamlit page. |
+| `app.py` | The same thing as a Streamlit page, behind a login. |
+| `login.py` | The login: the email box, the code, the table of hashed codes, the rate limit, and the SMTP send. |
 | `requirements.txt` | The packages to install. |
 | `.env.example` | The settings you copy into `.env`. |
 | `memory.py` | Where the conversation is saved: Postgres when `DATABASE_URL` is set, memory when it is not. |

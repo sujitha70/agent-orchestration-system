@@ -235,8 +235,12 @@ def _save(memories: list[dict]) -> None:
     os.replace(temporary, STORE_FILE)
 
 
-def recall(question: str, how_many: int = HOW_MANY) -> list[dict]:
+def recall(question: str, owner: str = "", how_many: int = HOW_MANY) -> list[dict]:
     """The earlier exchanges that are closest in meaning to this question.
+
+    `owner` is who wrote them: the email the person logged in with, or "" from
+    the terminal. Only that owner's memories are looked at, so two people using
+    the same app never see each other's questions.
 
     Returns a list of {"text": ..., "score": ...}, best first. An empty list
     means there was nothing related to bring back, which is the normal case at
@@ -245,7 +249,9 @@ def recall(question: str, how_many: int = HOW_MANY) -> list[dict]:
     global _last_best
     _last_best = None
 
-    memories = _load()
+    # Filtering before the embedding call means a person with no memories yet
+    # costs nothing.
+    memories = [m for m in _load() if (m.get("owner") or "") == owner]
     if not memories:
         return []  # nothing saved yet, so no need to spend an embedding call
 
@@ -269,11 +275,12 @@ def recall(question: str, how_many: int = HOW_MANY) -> list[dict]:
     return kept[:how_many]
 
 
-def remember(question: str, answer: str) -> None:
+def remember(question: str, answer: str, owner: str = "") -> None:
     """Save a short summary of one exchange: the question and the answer.
 
     Two lines is enough. The next question is matched against this text, and the
-    model only needs enough to know what was said.
+    model only needs enough to know what was said. `owner` is stored with it, so
+    it is only ever recalled for the same person.
     """
     if not answer.strip():
         return
@@ -290,6 +297,7 @@ def remember(question: str, answer: str) -> None:
         {
             "text": text,
             "vector": vector,
+            "owner": owner,
             "at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         }
     )

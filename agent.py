@@ -291,11 +291,15 @@ def build_trace(state: dict) -> list[dict]:
     return trace
 
 
-def ask(question: str, thread_id: str = "cli") -> dict:
+def ask(question: str, thread_id: str = "cli", owner: str = "") -> dict:
     """Run one question: answer, sources, trace, handler.
 
     `thread_id` is the name of the saved conversation. Two questions with the
     same thread id remember each other; a new id starts from nothing.
+
+    `owner` is who is asking (the email they logged in with, or "" from the
+    terminal). It is stored with every memory this run writes, so recall only
+    ever brings back that person's own earlier conversations.
     """
     config = {"configurable": {"thread_id": thread_id}} if CHECKPOINTER else None
 
@@ -310,7 +314,7 @@ def ask(question: str, thread_id: str = "cli") -> dict:
     # Before the specialist answers, look in the memory file for earlier conversations
     # that are close in meaning to this question. Nothing related means an empty
     # list, and the answer is exactly what step 3 produced.
-    memories = recall(question)
+    memories = recall(question, owner=owner)
 
     # steps starts again for each question, so the safety brake counts this
     # question and not the whole conversation. sources are kept across
@@ -341,7 +345,7 @@ def ask(question: str, thread_id: str = "cli") -> dict:
 
     # Now that there is an answer, save a two-line summary of this exchange, so
     # a question in a later, separate conversation can find it.
-    remember(question, answer)
+    remember(question, answer, owner=owner)
 
     worker = final_state.get("worker") or "search"
     return {
