@@ -475,9 +475,7 @@ def login_gate() -> str:
 
     st.info(st.session_state.get("login_notice", "A code has been sent."))
     with st.form("code_form"):
-        typed_code = st.text_input(
-            "The 6-digit code from the email", max_chars=CODE_LENGTH
-        )
+        typed_code = st.text_input("The 6-digit code from the email")
         col1, col2, col3 = st.columns([1, 1, 1])
         verify = col1.form_submit_button("Verify", type="primary")
         resend = col2.form_submit_button("Send a new code")
