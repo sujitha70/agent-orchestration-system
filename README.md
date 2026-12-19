@@ -1,25 +1,39 @@
 # Agent Orchestration System
 
-An AI agent that searches the web and answers with sources.
+A supervisor agent that picks a specialist, and two specialists that do the
+work.
 
-This is step 1 of a bigger project: an agent orchestration system, where one
-supervisor agent splits work between specialist agents. Step 1 keeps it small
-on purpose, one agent and one tool, so every moving part is visible. Later steps
-add more agents, saved memory, a human approval step, background jobs and a
-deployed demo.
+This is step 2 of a bigger project: an agent orchestration system. Step 1 was one
+agent with one tool. Step 2 adds a second specialist and a supervisor that
+decides which one handles each question. Later steps add saved memory, a human
+approval step, background jobs and a deployed demo.
 
 ## What it does
 
-You ask a question. The agent decides for itself whether it needs to look
-something up:
+You ask a question. Three things happen, in order:
 
-1. It reads your question.
-2. If it is not sure of a fact, it asks to run the search tool.
-3. The tool returns the top results, each with a title, a link and a snippet.
-4. The agent reads those results and writes the answer, citing them as [1], [2].
+1. The supervisor reads the question and picks a specialist: SEARCH or MATH.
+2. The specialist works. The search agent decides for itself whether it needs
+   to look something up, and cites the pages it used as [1], [2]. The math
+   agent uses the calculator tool instead of doing arithmetic in its head.
+3. You get one answer, plus the sources if the search agent was used.
 
-Nobody tells it to search. The model chooses. That loop, a model plus tools plus
-a decision about what to do next, is what the word "agent" means.
+Nobody tells the search agent to search; the model chooses. That loop, a model
+plus tools plus a decision about what to do next, is what the word "agent"
+means. Putting a supervisor in front of two of them is what the word
+"orchestration" means.
+
+## Which agent handles what
+
+| Question | Supervisor picks | Why |
+| --- | --- | --- |
+| "what is the newest Python version" | search agent | the answer can change, so it looks it up |
+| "what is 18 percent of 1250" | math agent | it is arithmetic, so it uses the calculator |
+| "who wrote Pride and Prejudice" | search agent | general knowledge goes to the search agent |
+
+A wrong pick costs one wasted step, not a wrong answer: each specialist still
+decides its own next move, and the search agent will say plainly when it does
+not know.
 
 ## What you need
 
@@ -76,7 +90,8 @@ From the terminal:
 python cli.py "what is the newest Python version"
 ```
 
-It prints the steps the agent took, then the answer, then the list of sources.
+It prints which agent handled the question, then the answer, then the list of
+sources. Nothing else: the step-by-step trace lives in the web page.
 
 As a web page:
 
@@ -85,37 +100,49 @@ streamlit run app.py
 ```
 
 That opens http://localhost:8501 in your browser. Type a question, press Ask,
-and open "What the agent did" to see the search step.
+and open "What the agent did" to see the supervisor's choice and the tool the
+specialist used.
 
 ## What each file is for
 
 | File | What it does |
 | --- | --- |
-| `tools.py` | The one tool: `web_search`. A normal Python function the model is allowed to call. |
-| `llm.py` | Connects to Gemini and gives the model the tool list. |
-| `agent.py` | The agent graph. Two nodes, `agent` and `tools`, plus the rule for when to stop. This is the file to read carefully. |
+| `tools.py` | The two tools: `web_search` (DuckDuckGo, no key) and `calculate` (safe arithmetic). Normal Python functions the models are allowed to call. |
+| `llm.py` | Connects to Gemini and gives a model the tool list you pass it. |
+| `agent.py` | The whole system: the supervisor, the two specialists, the shared `tools` node, and the rule for when to stop. This is the file to read carefully. |
 | `cli.py` | Runs one question in the terminal. |
 | `app.py` | The same thing as a Streamlit page. |
 | `requirements.txt` | The packages to install. |
 | `.env.example` | The settings you copy into `.env`. |
-| `MAX_STEPS` in `agent.py` | The safety brake. The agent may search at most 6 times per question, then it must answer. |
+| `MAX_STEPS` in `agent.py` | The safety brake. A specialist may use its tool at most 6 times per question, then it must answer. |
 
 Read the code in this order: `tools.py`, `llm.py`, `agent.py`, `cli.py`.
 
 ## How the graph works
 
 ```
-START -> agent -> needs a search? -> tools -> agent -> ... -> END
+START -> supervisor -> which specialist?
+                        |-> search_agent -> needs a tool? -> tools -> search_agent -> ... -> END
+                        |-> math_agent   -> needs a tool? -> tools -> math_agent   -> ... -> END
 ```
 
-- `agent` asks the model: answer now, or call a tool?
+- `supervisor` asks the model one question: is this a search or a calculation?
+  It replies with one word, and that word chooses the branch.
+- `search_agent` and `math_agent` are the same node shape with different
+  prompts and different tool lists. Each one asks the model: answer now, or
+  call your tool?
 - `tools` runs whatever the model asked for and adds the result to the
-  conversation.
+  conversation. It then sends the result back to the agent that asked.
 - The loop repeats until the model answers without asking for a tool.
 
 The search results are numbered as they arrive, and the model is told to cite
 those numbers. That is why the answer has `[1]` and `[2]` in it and the sources
 list matches.
+
+The supervisor is the interesting part, and it is about fifteen lines. Read
+`supervisor_node` in `agent.py` and you can explain the whole design in one
+sentence: the model reads the question and a two-line menu, and answers with one
+word.
 
 ## If something goes wrong
 
@@ -141,7 +168,9 @@ Here is what each sentence means and what to do.
   searches. Wait a minute and ask again.
 - **`pip install` complains about Python 3.9**: use Python 3.10 or newer.
 
-## What step 2 adds
+## What step 3 adds
 
-A second agent with a different job, and a supervisor that decides which one
-handles each request. Same idea as here, one level up.
+Saved state. Right now a run lives and dies inside one process: stop the
+program and everything it learned is gone. Step 3 gives the graph a place to
+save each run, so a long job can be paused, looked at, and picked up again
+where it stopped. Same nodes, plus a checkpointer.

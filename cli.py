@@ -2,8 +2,9 @@
 
     python cli.py "what is the newest Python version"
 
-This prints the steps the agent took, then the answer, then the sources. Read
-the steps: they are the agent deciding when to search.
+It prints which agent handled the question, then the answer, then the sources.
+Nothing else: the raw search results and the step-by-step trace stay in the web
+page, where there is room for them.
 """
 
 import sys
@@ -33,16 +34,15 @@ def main() -> None:
         print("\nSomething went wrong: " + explain(error))
         raise SystemExit(1)
 
-    print("\nSteps the agent took")
-    for number, step in enumerate(result["trace"], start=1):
-        print(f"  {number}. {step['text']}")
+    print("\nHandled by")
+    print("  " + result["handled_by"])
 
     print("\nAnswer")
     print(result["answer"])
 
     print("\nSources")
     if not result["sources"]:
-        print("  (none, the agent answered without searching)")
+        print("  (none, this question did not need a web search)")
     for number, source in enumerate(result["sources"], start=1):
         print(f"  [{number}] {source['title']}")
         print(f"      {source['url']}")

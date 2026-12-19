@@ -46,13 +46,15 @@ def get_llm() -> ChatGoogleGenerativeAI:
     )
 
 
-def get_llm_with_tools():
+def get_llm_with_tools(tools=None):
     """The model plus the list of tools it is allowed to ask for.
 
     bind_tools sends the tool name, description and arguments to the model, so
     the model knows the tool exists. It still has to choose to use it.
+    Each specialist passes its own short list, so the search agent can never
+    ask for the calculator and the math agent can never search the web.
     """
-    return get_llm().bind_tools([web_search])
+    return get_llm().bind_tools(tools or [web_search])
 
 
 def explain(error: Exception) -> str:

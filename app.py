@@ -1,10 +1,11 @@
-"""A small web page for the agent.
+"""A small web page for the agent system.
 
     streamlit run app.py
 
-Same agent as cli.py, only the output looks nicer. The "What the agent did"
-panel is the useful part: it shows the agent choosing to search before it
-answered, which is the thing to point at in a demo.
+Same system as cli.py, only the output looks nicer. The "What the agent did"
+panel is the useful part: it shows the supervisor picking a specialist, and the
+specialist choosing to use a tool before it answered. That is the thing to
+point at in a demo.
 """
 
 import streamlit as st
@@ -16,13 +17,14 @@ st.set_page_config(page_title="Agent Orchestration System", page_icon="🔎")
 
 st.title("Agent Orchestration System")
 st.caption(
-    "Step 1: one agent, one tool. It decides on its own when to search the web, "
-    "then answers with sources."
+    "Step 2: a supervisor picks a specialist, and the specialist decides when "
+    "to use its tool. Search questions go to the search agent, calculations go "
+    "to the math agent."
 )
 
 question = st.text_input(
     "Your question",
-    placeholder="For example: what is the newest Python version?",
+    placeholder="For example: what is the newest Python version? Or: (1250 * 18) / 100",
 )
 
 if st.button("Ask", type="primary") and question.strip():
@@ -36,6 +38,8 @@ if st.button("Ask", type="primary") and question.strip():
     except Exception as error:
         st.error("Something went wrong: " + explain(error))
         st.stop()
+
+    st.caption("Handled by: " + result["handled_by"])
 
     st.subheader("Answer")
     st.markdown(result["answer"] or "_The agent did not return an answer._")

@@ -1,14 +1,16 @@
-"""The agent itself: a small LangGraph graph with two nodes and one loop.
+"""The agent system: a supervisor that picks a specialist, and two specialists.
 
-The shape of step 1:
+The shape in step 2:
 
-    START -> agent -> (does it want to search?) -> tools -> agent -> ... -> END
+    START -> supervisor -> (which specialist?) -> search_agent  -> tools -> ...
+                                                -> math_agent    -> tools -> ...
+                                                -> END
 
-`agent_node` asks the model what to do next.
-`tools_node` runs the search the model asked for and adds the result to the
-conversation.
-The loop repeats until the model answers without asking for a tool. That is the
-whole idea of an agent: a model in a loop with tools, deciding its own steps.
+`supervisor_node` reads the question and decides who should handle it.
+`search_agent_node` is the step 1 agent: a model that may call web_search.
+`math_agent_node` is a second specialist: a model that may call calculate.
+`tools_node` runs whichever tool the model asked for and adds the result.
+The loop repeats until the model answers without asking for a tool.
 """
 
 from typing import Annotated, TypedDict
@@ -24,11 +26,24 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.graph.message import add_messages
 
 from llm import AgentError, explain, get_llm, get_llm_with_tools
-from tools import web_search
+from tools import calculate, web_search
 
-# Safety brake: never let the agent search more than this many times in one
-# question. Without it, a confused model can loop forever and burn your quota.
+# Safety brake: never let a specialist use a tool more than this many times in
+# one question. Without it, a confused model can loop forever and burn your
+# quota.
 MAX_STEPS = 6
+
+# The supervisor sees the question and this two-line menu, and nothing else.
+SUPERVISOR_PROMPT = """You are a supervisor. Read the user's question and pick
+the one specialist who should handle it.
+
+- SEARCH: the question needs a fact from the web, anything that can change
+  (versions, prices, news, releases, people, dates), or general knowledge.
+- MATH: the question is a calculation - numbers to add, subtract, multiply,
+  divide, percentages or powers.
+
+Reply with exactly one word: SEARCH or MATH.
+"""
 
 SYSTEM_PROMPT = """You are a careful research assistant.
 
@@ -44,6 +59,20 @@ SYSTEM_PROMPT = """You are a careful research assistant.
   guessing.
 """
 
+MATH_PROMPT = """You are a careful maths assistant.
+
+- Use the calculate tool for every arithmetic step instead of doing the maths
+  in your head.
+- Then answer in one or two sentences of plain English, and show the result.
+- If the question is not a calculation, say so plainly.
+"""
+
+# What each specialist is called in the terminal and on the page.
+WORKER_LABEL = {
+    "search": "search agent (web_search)",
+    "math": "math agent (calculate)",
+}
+
 
 class AgentState(TypedDict):
     """What travels between the nodes.
@@ -52,27 +81,78 @@ class AgentState(TypedDict):
               the new messages and LangGraph appends them for us.
     sources:  every search result we have seen, numbered in the order they came
               in, so the answer can cite [1], [2] and the app can show them.
-    steps:    how many times the model has spoken, used for the safety brake.
+    steps:    how many times a specialist has spoken, used for the safety brake.
+    worker:   which specialist the supervisor picked: "search" or "math".
     """
 
     messages: Annotated[list[AnyMessage], add_messages]
     sources: list[dict]
     steps: int
+    worker: str
 
 
-def agent_node(state: AgentState) -> dict:
-    """Ask the model what to do next: answer, or ask for a search."""
-    conversation = [SystemMessage(content=SYSTEM_PROMPT)] + state["messages"]
-    reply = get_llm_with_tools().invoke(conversation)
-    return {"messages": [reply], "steps": state["steps"] + 1}
+def message_text(message: AnyMessage) -> str:
+    """Gemini can return content as a string or as a list of blocks."""
+    content = message.content
+    if isinstance(content, str):
+        return content
+    parts = []
+    for block in content:
+        if isinstance(block, dict):
+            parts.append(block.get("text", ""))
+        else:
+            parts.append(str(block))
+    return "".join(parts)
+
+
+def supervisor_node(state: AgentState) -> dict:
+    """Decide which specialist handles this question.
+
+    Plain English: we show the model the question and a two-line menu, and ask
+    for one word back. "MATH" means a calculation; anything else goes to the
+    web-search agent. A wrong guess costs one wasted step, never a wrong
+    answer, because each specialist still decides its own next move.
+    """
+    question = state["messages"][0]
+    reply = get_llm().invoke([SystemMessage(content=SUPERVISOR_PROMPT), question])
+    choice = message_text(reply).strip().upper()
+    return {"worker": "math" if "MATH" in choice else "search"}
+
+
+def worker_node(prompt: str, tools: list):
+    """Build one specialist: a short prompt, and the tools it may ask for."""
+
+    def node(state: AgentState) -> dict:
+        conversation = [SystemMessage(content=prompt)] + state["messages"]
+        reply = get_llm_with_tools(tools).invoke(conversation)
+        return {"messages": [reply], "steps": state["steps"] + 1}
+
+    return node
+
+
+search_agent_node = worker_node(SYSTEM_PROMPT, [web_search])
+math_agent_node = worker_node(MATH_PROMPT, [calculate])
 
 
 def tools_node(state: AgentState) -> dict:
-    """Run every tool the model asked for, and number the results."""
+    """Run every tool the model asked for.
+
+    Search results are numbered [1], [2] so the answer can cite them and the
+    app can list the same pages. A calculation returns one line of text.
+    """
     sources = list(state["sources"])
     tool_messages = []
 
     for call in state["messages"][-1].tool_calls:
+        if call["name"] == "calculate":
+            answer = calculate.invoke(call["args"])
+            tool_messages.append(
+                ToolMessage(
+                    content=str(answer), tool_call_id=call["id"], name="calculate"
+                )
+            )
+            continue
+
         results = web_search.invoke(call["args"])
 
         lines = []
@@ -92,19 +172,23 @@ def tools_node(state: AgentState) -> dict:
 
 
 def final_answer_node(state: AgentState) -> dict:
-    """Used only if the agent hits MAX_STEPS. Answer with no tools allowed."""
+    """Used only if a specialist hits MAX_STEPS. Answer with no tools allowed."""
+    prompt = MATH_PROMPT if state["worker"] == "math" else SYSTEM_PROMPT
     nudge = HumanMessage(
-        content="Stop searching. Answer the question now with the results you "
-        "already have, and cite them like [1]."
+        content="Stop using tools. Answer the question now with what you already "
+        "have, and cite the numbers like [1] if you used search results."
     )
-    conversation = (
-        [SystemMessage(content=SYSTEM_PROMPT)] + state["messages"] + [nudge]
-    )
+    conversation = [SystemMessage(content=prompt)] + state["messages"] + [nudge]
     return {"messages": [get_llm().invoke(conversation)]}
 
 
+def route_after_supervisor(state: AgentState) -> str:
+    """The supervisor's one-word decision, turned into a graph edge."""
+    return state["worker"]
+
+
 def route_after_agent(state: AgentState) -> str:
-    """The only decision in the graph: search again, answer, or stop."""
+    """After a specialist speaks: use a tool, answer, or stop."""
     last = state["messages"][-1]
     if not getattr(last, "tool_calls", None):
         return "done"
@@ -113,21 +197,38 @@ def route_after_agent(state: AgentState) -> str:
     return "tools"
 
 
+def route_after_tools(state: AgentState) -> str:
+    """Send the tool result back to the specialist that asked for it."""
+    return "math_agent" if state["worker"] == "math" else "search_agent"
+
+
 def build_graph():
-    """Wire the nodes together. Read this to see the whole agent."""
+    """Wire the nodes together. Read this to see the whole system."""
     graph = StateGraph(AgentState)
 
-    graph.add_node("agent", agent_node)
+    graph.add_node("supervisor", supervisor_node)
+    graph.add_node("search_agent", search_agent_node)
+    graph.add_node("math_agent", math_agent_node)
     graph.add_node("tools", tools_node)
     graph.add_node("final_answer", final_answer_node)
 
-    graph.add_edge(START, "agent")
+    graph.add_edge(START, "supervisor")
     graph.add_conditional_edges(
-        "agent",
-        route_after_agent,
-        {"tools": "tools", "final": "final_answer", "done": END},
+        "supervisor",
+        route_after_supervisor,
+        {"search": "search_agent", "math": "math_agent"},
     )
-    graph.add_edge("tools", "agent")
+    for specialist in ("search_agent", "math_agent"):
+        graph.add_conditional_edges(
+            specialist,
+            route_after_agent,
+            {"tools": "tools", "final": "final_answer", "done": END},
+        )
+    graph.add_conditional_edges(
+        "tools",
+        route_after_tools,
+        {"search_agent": "search_agent", "math_agent": "math_agent"},
+    )
     graph.add_edge("final_answer", END)
 
     return graph.compile()
@@ -137,40 +238,43 @@ def build_graph():
 GRAPH = build_graph()
 
 
-def message_text(message: AnyMessage) -> str:
-    """Gemini can return content as a string or as a list of blocks."""
-    content = message.content
-    if isinstance(content, str):
-        return content
-    parts = []
-    for block in content:
-        if isinstance(block, dict):
-            parts.append(block.get("text", ""))
-        else:
-            parts.append(str(block))
-    return "".join(parts)
+def build_trace(state: dict) -> list[dict]:
+    """A short human-readable list of what happened, in order."""
+    worker = state["worker"]
+    trace = [{"kind": "route", "text": f"supervisor picked the {worker} agent"}]
 
-
-def build_trace(messages: list[AnyMessage]) -> list[dict]:
-    """A short human-readable list of what the agent did, in order."""
-    trace = []
-    for message in messages:
+    for message in state["messages"]:
         if isinstance(message, AIMessage) and message.tool_calls:
             for call in message.tool_calls:
-                trace.append({"kind": "search", "text": call["args"].get("query", "")})
+                if call["name"] == "calculate":
+                    trace.append(
+                        {"kind": "calculate", "text": call["args"].get("expression", "")}
+                    )
+                else:
+                    trace.append(
+                        {"kind": "search", "text": call["args"].get("query", "")}
+                    )
         elif isinstance(message, ToolMessage):
-            count = message.content.count("\n\n") + 1
-            trace.append({"kind": "results", "text": f"read {count} search results"})
-        elif isinstance(message, AIMessage):
+            if message.name == "calculate":
+                trace.append({"kind": "result", "text": str(message.content)})
+            else:
+                count = message.content.count("\n\n") + 1
+                trace.append({"kind": "results", "text": f"read {count} search results"})
+        elif isinstance(message, AIMessage) and message_text(message).strip():
             trace.append({"kind": "answer", "text": "wrote the answer"})
     return trace
 
 
 def ask(question: str) -> dict:
-    """Run one question through the agent and return answer, sources and trace."""
+    """Run one question through the system: answer, sources, trace, handler."""
     try:
         final_state = GRAPH.invoke(
-            {"messages": [HumanMessage(content=question)], "sources": [], "steps": 0}
+            {
+                "messages": [HumanMessage(content=question)],
+                "sources": [],
+                "steps": 0,
+                "worker": "",
+            }
         )
     except AgentError:
         raise
@@ -178,14 +282,18 @@ def ask(question: str) -> dict:
         # Anything from Google or the network becomes one readable sentence.
         # The message still carries the original first line, so nothing is lost.
         raise AgentError(explain(error)) from None
+
     answer = ""
     for message in reversed(final_state["messages"]):
         if isinstance(message, AIMessage) and message_text(message).strip():
             answer = message_text(message).strip()
             break
 
+    worker = final_state.get("worker") or "search"
     return {
         "answer": answer,
         "sources": final_state["sources"],
-        "trace": build_trace(final_state["messages"]),
+        "trace": build_trace(final_state),
+        "worker": worker,
+        "handled_by": WORKER_LABEL.get(worker, worker),
     }
