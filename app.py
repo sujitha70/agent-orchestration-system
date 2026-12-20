@@ -158,7 +158,8 @@ a.source-card:hover {border-color:#8aa5dc;background:var(--wash);}
   [data-testid="stChatMessage"] {padding:.72rem;}
 }
 /* Visual reference: Streamlit's Cairn Analyst demo, warm surfaces and a flat, focused reading column. */
-:root {--ink:#262724;--muted:#57584f;--line:#e4ded2;--page:#faf8f3;--accent:#97492e;--wash:#f4e9e0;}
+:root {color-scheme:only light;--ink:#262724;--muted:#57584f;--line:#e4ded2;--page:#faf8f3;--accent:#97492e;--wash:#f4e9e0;--field:#fbf8f2;}
+[data-testid="stApp"] {background:var(--page);color:var(--ink);color-scheme:only light;}
 [data-testid="stMainBlockContainer"] {max-width:54rem;}
 [data-testid="stSidebar"] {background:#f0ece3;}
 .side-brand {color:var(--ink);}
@@ -176,7 +177,8 @@ a.source-card:hover {border-color:#8aa5dc;background:var(--wash);}
 .eyebrow,.chat-name {color:#864229;}
 .agent-empty {background:transparent;border:none;padding:1.85rem .1rem 1.3rem;}
 .agent-empty h2 {font-size:clamp(1.85rem,4vw,2.65rem);}
-[data-testid="stChatMessage"] {background:transparent;border:0;padding:1rem .15rem;}
+[data-testid="stChatMessage"] {background:transparent;color:var(--ink);border:0;padding:1rem .15rem;}
+[data-testid="stChatMessageContent"] [data-testid="stMarkdownContainer"] {color:var(--ink);}
 [data-testid="stChatMessage"]:has([aria-label="Chat message from user"]) {background:#f0eae0;padding:.85rem;border-radius:.6rem;}
 [data-testid="chatAvatarIcon-user"] {background:#ede1d3;color:#715342;}
 [data-testid="chatAvatarIcon-assistant"] {background:#a35a3d;color:#fff;}
@@ -184,8 +186,13 @@ a.source-card:hover {border-color:#8aa5dc;background:var(--wash);}
 .source-number {background:#ebddce;color:#864229;}
 .source-text strong {color:#543424;}
 a.source-card:hover {background:#f0e5d7;border-color:#c7b39d;}
-[data-testid="stChatInput"] {box-shadow:none;}
-[data-testid="stChatInput"] :is(textarea,[data-baseweb="textarea"],[data-baseweb="base-input"]) {background:#fbf8f2;}
+[data-testid="stChatInput"] {background:var(--field);color:var(--ink);border-color:var(--line);box-shadow:none;}
+[data-testid="stChatInput"] :is([data-baseweb="textarea"],[data-baseweb="base-input"],textarea) {background:var(--field);color:var(--ink);}
+[data-testid="stChatInput"] textarea {caret-color:var(--ink);}
+[data-testid="stChatInput"] textarea::placeholder,.st-key-login input::placeholder {color:var(--muted);opacity:1;}
+[data-testid="stChatInput"] button {background:var(--wash);color:var(--accent);}
+[data-testid="stChatInput"] button:hover:not(:disabled) {background:var(--accent);color:#fff;}
+[data-testid="stChatInput"]:focus-within {border-color:var(--accent);}
 .st-key-signin {width:min(100%,36rem);}
 .st-key-signin [data-testid="stHorizontalBlock"]:has(.signin-art) {grid-template-columns:minmax(0,1fr);gap:.8rem;}
 .signin-art {background:transparent;box-shadow:none;color:var(--ink);padding:1rem 0 .6rem;border-bottom:1px solid var(--line);border-radius:0;}
